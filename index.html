@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no"/>
+  <title>AR Cerveja</title>
+
+  <!-- MindAR + A-Frame -->
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0a0a0a; font-family: 'Georgia', serif; overflow: hidden; }
+
+    /* Tela de carregamento */
+    #loading-screen {
+      position: fixed; inset: 0; z-index: 999;
+      background: #0a0a0a;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 24px;
+      transition: opacity 0.8s ease;
+    }
+    #loading-screen.hidden { opacity: 0; pointer-events: none; }
+
+    .loading-logo {
+      font-size: 48px;
+      letter-spacing: 8px;
+      color: #c8a84b;
+      text-transform: uppercase;
+    }
+    .loading-sub {
+      font-size: 13px;
+      letter-spacing: 4px;
+      color: #666;
+      text-transform: uppercase;
+    }
+    .loading-bar-wrap {
+      width: 200px; height: 2px;
+      background: #1a1a1a;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .loading-bar {
+      height: 100%;
+      background: linear-gradient(90deg, #c8a84b, #f0d070);
+      border-radius: 2px;
+      animation: loadprogress 3s ease forwards;
+    }
+    @keyframes loadprogress {
+      0% { width: 0%; }
+      60% { width: 75%; }
+      100% { width: 100%; }
+    }
+
+    /* HUD overlay */
+    #hud {
+      position: fixed; inset: 0; z-index: 10;
+      pointer-events: none;
+    }
+
+    /* Canto superior esquerdo - marca */
+    .hud-brand {
+      position: absolute; top: 28px; left: 24px;
+      pointer-events: all;
+    }
+    .hud-brand-name {
+      font-size: 20px;
+      letter-spacing: 5px;
+      color: #c8a84b;
+      text-transform: uppercase;
+    }
+    .hud-brand-tagline {
+      font-size: 10px;
+      letter-spacing: 3px;
+      color: rgba(200,168,75,0.55);
+      text-transform: uppercase;
+      margin-top: 2px;
+    }
+
+    /* Canto superior direito - instrução */
+    .hud-hint {
+      position: absolute; top: 28px; right: 24px;
+      text-align: right;
+    }
+    .hud-hint-text {
+      font-size: 11px;
+      letter-spacing: 2px;
+      color: rgba(255,255,255,0.35);
+      text-transform: uppercase;
+      line-height: 1.8;
+    }
+
+    /* Borda decorativa dos cantos */
+    .corner {
+      position: absolute;
+      width: 28px; height: 28px;
+      opacity: 0.5;
+    }
+    .corner.tl { top: 16px; left: 16px;
+      border-top: 1.5px solid #c8a84b; border-left: 1.5px solid #c8a84b; }
+    .corner.tr { top: 16px; right: 16px;
+      border-top: 1.5px solid #c8a84b; border-right: 1.5px solid #c8a84b; }
+    .corner.bl { bottom: 16px; left: 16px;
+      border-bottom: 1.5px solid #c8a84b; border-left: 1.5px solid #c8a84b; }
+    .corner.br { bottom: 16px; right: 16px;
+      border-bottom: 1.5px solid #c8a84b; border-right: 1.5px solid #c8a84b; }
+
+    /* Mira central — aparece quando sem marcador */
+    .scan-target {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      display: flex; flex-direction: column;
+      align-items: center; gap: 16px;
+      transition: opacity 0.5s;
+    }
+    .scan-target.hidden { opacity: 0; }
+
+    .scan-ring {
+      width: 180px; height: 180px;
+      border: 1.5px solid rgba(200,168,75,0.4);
+      border-radius: 50%;
+      position: relative;
+      animation: pulse-ring 2s ease-in-out infinite;
+    }
+    .scan-ring::after {
+      content: '';
+      position: absolute; inset: 12px;
+      border: 1px solid rgba(200,168,75,0.2);
+      border-radius: 50%;
+    }
+    @keyframes pulse-ring {
+      0%, 100% { transform: scale(1); opacity: 0.6; }
+      50% { transform: scale(1.05); opacity: 1; }
+    }
+    .scan-label {
+      font-size: 11px;
+      letter-spacing: 4px;
+      color: rgba(200,168,75,0.6);
+      text-transform: uppercase;
+      text-align: center;
+    }
+
+    /* Painel de info — aparece quando marcador detectado */
+    .info-panel {
+      position: absolute;
+      bottom: 40px; left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.7);
+      border: 1px solid rgba(200,168,75,0.3);
+      border-radius: 2px;
+      padding: 16px 28px;
+      text-align: center;
+      min-width: 260px;
+      opacity: 0;
+      transition: opacity 0.6s ease, transform 0.6s ease;
+      transform: translateX(-50%) translateY(10px);
+      pointer-events: none;
+    }
+    .info-panel.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+    .info-panel-title {
+      font-size: 14px;
+      letter-spacing: 4px;
+      color: #c8a84b;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .info-panel-text {
+      font-size: 12px;
+      letter-spacing: 1px;
+      color: rgba(255,255,255,0.55);
+      line-height: 1.7;
+    }
+
+    /* Garante que o canvas da câmera fique atrás */
+    a-scene {
+      position: fixed !important;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Tela de carregamento -->
+<div id="loading-screen">
+  <div class="loading-logo">🍺 Cerveja</div>
+  <div class="loading-sub">Realidade Aumentada</div>
+  <div class="loading-bar-wrap"><div class="loading-bar"></div></div>
+  <div class="loading-sub" style="font-size:10px;">Iniciando câmera...</div>
+</div>
+
+<!-- HUD overlay -->
+<div id="hud">
+  <div class="corner tl"></div>
+  <div class="corner tr"></div>
+  <div class="corner bl"></div>
+  <div class="corner br"></div>
+
+  <div class="hud-brand">
+    <div class="hud-brand-name">Galo Velho Cold IPA</div>
+    <div class="hud-brand-tagline">Experiência AR</div>
+  </div>
+
+  <div class="hud-hint">
+    <div class="hud-hint-text">
+      Aponte para<br>o rótulo
+    </div>
+  </div>
+
+  <div class="scan-target" id="scan-target">
+    <div class="scan-ring"></div>
+    <div class="scan-label">Aponte para o rótulo</div>
+  </div>
+
+  <div class="info-panel" id="info-panel">
+    <div class="info-panel-title">GALO VELHO COLD IPA</div>
+    <div class="info-panel-text">
+      Melhor Lager Artesanal do Brasil em 2024<br>
+      IBU 65 · 6.2% ABV · Cold IPA
+    </div>
+  </div>
+</div>
+
+<!-- Cena AR com MindAR -->
+<!--
+  IMPORTANTE: Substitua o atributo mindar-image="imageTargetSrc"
+  pelo caminho do arquivo .mind gerado para o seu rótulo.
+  Veja o README para instruções de como gerar o arquivo.
+-->
+<a-scene
+  mindar-image="imageTargetSrc: ./targets.mind; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;"
+  color-space="sRGB"
+  renderer="colorManagement: true, physicallyCorrectLights"
+  vr-mode-ui="enabled: false"
+  device-orientation-permission-ui="enabled: false">
+
+  <a-assets>
+    <!-- Substitua pelo seu modelo 3D em formato .glb -->
+    <!-- <a-asset-item id="modelo" src="./modelo.glb"></a-asset-item> -->
+  </a-assets>
+
+  <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+  <!-- Target 0: primeiro marcador (seu rótulo) -->
+  <a-entity mindar-image-target="targetIndex: 0">
+
+    <!-- Plano base — âncora visual sobre o rótulo -->
+    <a-plane
+      position="0 0 0"
+      rotation="-90 0 0"
+      width="1" height="1.4"
+      color="#0a0808"
+      opacity="0.15"
+      material="transparent: true">
+    </a-plane>
+
+    <!-- Anel giratório dourado -->
+    <a-torus
+      position="0 0.05 0"
+      rotation="0 0 0"
+      radius="0.55"
+      radius-tubular="0.012"
+      color="#c8a84b"
+      opacity="0.7"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 6000; easing: linear">
+    </a-torus>
+
+    <!-- Anel interno menor -->
+    <a-torus
+      position="0 0.05 0"
+      rotation="0 0 0"
+      radius="0.38"
+      radius-tubular="0.007"
+      color="#f0d070"
+      opacity="0.45"
+      animation="property: rotation; to: 0 -360 0; loop: true; dur: 4000; easing: linear">
+    </a-torus>
+
+    <!-- Texto 3D flutuante (nome da cerveja) -->
+    <a-text
+      value="ARTESANAL"
+      position="0 0.55 0"
+      rotation="-90 0 0"
+      align="center"
+      color="#c8a84b"
+      width="2.2"
+      font="https://cdn.aframe.io/fonts/Exo2Bold.fnt"
+      animation="property: position; from: 0 0.45 0; to: 0 0.65 0; loop: true; dur: 2000; easing: easeInOutSine; dir: alternate">
+    </a-text>
+
+    <!-- Texto ABV abaixo -->
+    <a-text
+      value="IPA · 6.2% ABV"
+      position="0 -0.72 0"
+      rotation="-90 0 0"
+      align="center"
+      color="#888"
+      width="1.6"
+      font="https://cdn.aframe.io/fonts/Exo2Bold.fnt">
+    </a-text>
+
+    <!-- Partículas: bolinhas de bolha subindo -->
+    <a-entity id="bubbles"></a-entity>
+
+    <!-- Esfera central brilhante -->
+    <a-sphere
+      position="0 0.18 0"
+      radius="0.12"
+      color="#c8a84b"
+      opacity="0.3"
+      material="transparent: true; emissive: #c8a84b; emissiveIntensity: 0.4"
+      animation="property: scale; from: 1 1 1; to: 1.15 1.15 1.15; loop: true; dur: 1800; easing: easeInOutSine; dir: alternate">
+    </a-sphere>
+
+    <!-- Luz pontual sobre o modelo -->
+    <a-light type="point" position="0 1 0" color="#f0d070" intensity="1.2" distance="2"></a-light>
+
+  </a-entity>
+
+</a-scene>
+
+<script>
+  // Remove loading screen após a cena estar pronta
+  const scene = document.querySelector('a-scene');
+  const loadingScreen = document.getElementById('loading-screen');
+  const scanTarget = document.getElementById('scan-target');
+  const infoPanel = document.getElementById('info-panel');
+
+  scene.addEventListener('loaded', () => {
+    setTimeout(() => {
+      loadingScreen.classList.add('hidden');
+    }, 1200);
+  });
+
+  // Escuta eventos do MindAR para mostrar/ocultar elementos do HUD
+  scene.addEventListener('targetFound', () => {
+    scanTarget.classList.add('hidden');
+    infoPanel.classList.add('visible');
+  });
+
+  scene.addEventListener('targetLost', () => {
+    scanTarget.classList.remove('hidden');
+    infoPanel.classList.remove('visible');
+  });
+
+  // Gera bolhinhas subindo dinamicamente
+  function criarBolha() {
+    const container = document.getElementById('bubbles');
+    if (!container) return;
+
+    const bolha = document.createElement('a-sphere');
+    const x = (Math.random() - 0.5) * 0.7;
+    const z = (Math.random() - 0.5) * 0.7;
+    const tamanho = 0.015 + Math.random() * 0.025;
+    const duracao = 1500 + Math.random() * 2000;
+
+    bolha.setAttribute('position', `${x} 0 ${z}`);
+    bolha.setAttribute('radius', tamanho);
+    bolha.setAttribute('color', '#c8e8ff');
+    bolha.setAttribute('opacity', '0.35');
+    bolha.setAttribute('material', 'transparent: true');
+    bolha.setAttribute('animation', `property: position; from: ${x} 0 ${z}; to: ${x} 0.9 ${z}; dur: ${duracao}; easing: easeOutQuad`);
+    bolha.setAttribute('animation__fade', `property: opacity; from: 0.35; to: 0; dur: ${duracao}; easing: easeOutQuad`);
+
+    container.appendChild(bolha);
+    setTimeout(() => bolha.parentNode && bolha.parentNode.removeChild(bolha), duracao + 100);
+  }
+
+  setInterval(criarBolha, 280);
+</script>
+
+</body>
+</html>
